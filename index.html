@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stickman on Shelves</title>
+<style>
+html, body{
+margin:0;
+width:100%;
+height:100%;
+overflow:hidden;
+background:#b99b7a;
+font-family:Arial,sans-serif;
+}
+canvas{
+display:block;
+width:100vw;
+height:100vh;
+background:#d8c3aa;
+cursor:default;
+}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let worldWidth = 1400;
+let worldHeight = 800;
+
+function resizeCanvas(){
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+worldWidth = canvas.width;
+worldHeight = canvas.height;
+}
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+const gravity = 0.7;
+const lavaHeight = 70;
+const trampolineBoost = -22;
+const maxLivesPerLevel = 3;
+
+const player = {
+x:100,
+y:100,
+w:48,
+h:62,
+dx:0,
+dy:0,
+speed:6,
+jump:-15,
+grounded:false,
+jumpCount:0,
+maxJumps:2,
+facing:1,
+hasGrenade:false
+};
+
+const dale = {
+x:0,
+y:0,
+w:52,
+h:70,
+mouthOpen:0,
+armAngle:0
+};
+
+const boss = {
+active:false,
+x:0,
+y:0,
+w:170,
+h:210,
+dx:2.6,
+minX:0,
+maxX:0,
+hp:200,
+maxHp:200,
+shootCooldown:0
+};
+
+const keys = {};
+const bullets = [];
+const grenades = [];
+const explosions = [];
+const enemyBullets = [];
+const confetti = [];
+const confettiColors = ["#ff4d4d","#ffd93d","#6bcB77","#4d96ff","#ff66c4","#ffffff"];
+
+let walkCycle = 0;
+let shootPressed = false;
+let grenadePressed = false;
+let lives = maxLivesPerLevel;
+
+let cutscene = {
+active:false,
+phase:0,
+timer:0
+};
+
+function createLevels(){
+return [
+{
+platforms: [
+{x:0,y:worldHeight-65,w:worldWidth,h:65,type:"normal"},
+{x:worldWidth*0.18,y:worldHeight*0.74,w:worldWidth*0.17,h:20,type:"normal"},
+{x:worldWidth*0.43,y:worldHeight*0.58,w:worldWidth*0.16,h:20,type:"normal"},
+{x:worldWidth*0.67,y:worldHeight*0.42,w:worldWidth*0.20,h:20,type:"normal"}
+],
+coins: [
+{x:worldWidth*0.26,y:worldHeight*0.69,taken:false},
+{x:worldWidth*0.51,y:worldHeight*0.53,taken:false},
+{x:worldWidth*0.76,y:worldHeight*0.37,taken:false}
+],
+enemies: [
+{x:worldWidth*0.21,y:worldHeight*0.70,w:34,h:34,dx:2,minX:worldWidth*0.18,maxX:worldWidth*0.31,dy:0,hp:1,maxHp:1,type:"normal"},
+{x:worldWidth*0.47,y:worldHeight*0.54,w:34,h:34,dx:1.7,minX:worldWidth*0.43,maxX:worldWidth*0.56,dy:0,hp:1,maxHp:1,type:"normal"},
+{x:worldWidth*0.72,y:worldHeight*0.38,w:34,h:34,dx:2.3,minX:worldWidth*0.67,maxX:worldWidth*0.83,dy:0,hp:1,maxHp:1,type:"normal"}
+],
+lava:false,
+hasDale:false,
+hasBoss:false
+},
+{
+platforms: [
+{x:worldWidth*0.08,y:worldHeight*0.84,w:worldWidth*0.13,h:20,type:"normal"},
+{x:worldWidth*0.27,y:worldHeight*0.70,w:worldWidth*0.12,h:20,type:"normal"},
+{x:worldWidth*0.44,y:worldHeight*0.56,w:worldWidth*0.13,h:20,type:"normal"},
+{x:worldWidth*0.64,y:worldHeight*0.42,w:worldWidth*0.13,h:20,type:"normal"},
+{x:worldWidth*0.83,y:worldHeight*0.29,w:worldWidth*0.10,h:20,type:"normal"}
+],
+coins: [
+{x:worldWidth*0.13,y:worldHeight*0.79,taken:false},
+{x:worldWidth*0.325,y:worldHeight*0.65,taken:false},
+{x:worldWidth*0.50,y:worldHeight*0.51,taken:false},
+{x:worldWidth*0.70,y:worldHeight*0.37,taken:false},
+{x:worldWidth*0.88,y:worldHeight*0.24,taken:false}
+],
+enemies: [
+{x:worldWidth*0.29,y:worldHeight*0.66,w:34,h:34,dx:1.9,minX:worldWidth*0.27,maxX:worldWidth*0.37,dy:0,hp:1,maxHp:1,type:"normal"},
+{x:worldWidth*0.66,y:worldHeight*0.38,w:34,h:34,dx:2.1,minX:worldWidth*0.64,maxX:worldWidth*0.74,dy:0,hp:1,maxHp:1,type:"normal"}
+],
+lava:true,
+hasDale:false,
+hasBoss:false
+},
+{
+platforms: [
+{x:0,y:worldHeight-65,w:worldWidth,h:65,type:"normal"},
+{x:worldWidth*0.12,y:worldHeight*0.78,w:worldWidth*0.16,h:22,type:"trampoline"},
+{x:worldWidth*0.34,y:worldHeight*0.63,w:worldWidth*0.16,h:22,type:"normal"},
+{x:worldWidth*0.54,y:worldHeight*0.49,w:worldWidth*0.16,h:22,type:"trampoline"},
+{x:worldWidth*0.76,y:worldHeight*0.34,w:worldWidth*0.14,h:22,type:"normal"}
+],
+coins: [
+{x:worldWidth*0.20,y:worldHeight*0.72,taken:false},
+{x:worldWidth*0.42,y:worldHeight*0.57,taken:false},
+{x:worldWidth*0.62,y:worldHeight*0.43,taken:false},
+{x:worldWidth*0.82,y:worldHeight*0.28,taken:false}
+],
+enemies: [
+{x:worldWidth*0.15,y:worldHeight*0.74,w:34,h:34,dx:1.8,minX:worldWidth*0.12,maxX:worldWidth*0.25,dy:0,hp:1,maxHp:1,type:"normal"},
+{x:worldWidth*0.58,y:worldHeight*0.45,w:34,h:34,dx:1.9,minX:worldWidth*0.54,maxX:worldWidth*0.67,dy:0,hp:1,maxHp:1,type:"normal"},
+{x:worldWidth*0.79,y:worldHeight*0.30,w:34,h:34,dx:1.7,minX:worldWidth*0.76,maxX:worldWidth*0.87,dy:0,hp:1,maxHp:1,type:"normal"}
+],
+lava:false,
+hasDale:false,
+hasBoss:false
+},
+{
+platforms: [
+{x:0,y:worldHeight-65,w:worldWidth,h:65,type:"normal"},
+{x:worldWidth*0.20,y:worldHeight*0.76,w:worldWidth*0.18,h:20,type:"normal"},
+{x:worldWidth*0.46,y:worldHeight*0.60,w:worldWidth*0.16,h:20,type:"normal"},
+{x:worldWidth*0.71,y:worldHeight*0.42,w:worldWidth*0.15,h:20,type:"normal"}
+],
+coins: [
+{x:worldWidth*0.28,y:worldHeight*0.71,taken:false},
+{x:worldWidth*0.54,y:worldHeight*0.55,taken:false},
+{x:worldWidth*0.78,y:worldHeight*0.37,taken:false}
+],
+enemies: [
+{x:worldWidth*0.24,y:worldHeight*0.72,w:34,h:34,dx:1.7,minX:worldWidth*0.20,maxX:worldWidth*0.35,dy:0,hp:1,maxHp:1,type:"normal"},
+{x:worldWidth*0.50,y:worldHeight*0.56,w:34,h:34,dx:1.5,minX:worldWidth*0.46,maxX:worldWidth*0.58,dy:0,hp:1,maxHp:1,type:"normal"},
+{x:worldWidth*0.74,y:worldHeight*0.38,w:34,h:34,dx:1.9,minX:worldWidth*0.71,maxX:worldWidth*0.84,dy:0,hp:1,maxHp:1,type:"normal"}
+],
+lava:false,
+hasDale:true,
+hasBoss:false
+},
+{
+platforms: [
+{x:0,y:worldHeight-65,w:worldWidth,h:65,type:"normal"},
+{x:worldWidth*0.12,y:worldHeight*0.72,w:worldWidth*0.18,h:20,type:"normal"},
+{x:worldWidth*0.38,y:worldHeight*0.56,w:worldWidth*0.16,h:20,type:"normal"},
+{x:worldWidth*0.68,y:worldHeight*0.36,w:worldWidth*0.16,h:20,type:"normal"}
+],
+coins: [],
+enemies: [],
+lava:false,
+hasDale:false,
+hasBoss:true
+},
+{
+platforms: [
+{x:0,y:worldHeight-65,w:worldWidth,h:65,type:"normal"},
+{x:worldWidth*0.14,y:worldHeight*0.76,w:worldWidth*0.18,h:20,type:"normal"},
+{x:worldWidth*0.40,y:worldHeight*0.60,w:worldWidth*0.18,h:20,type:"normal"},
+{x:worldWidth*0.68,y:worldHeight*0.43,w:worldWidth*0.16,h:20,type:"normal"}
+],
+coins: [
+{x:worldWidth*0.22,y:worldHeight*0.71,taken:false},
+{x:worldWidth*0.49,y:worldHeight*0.55,taken:false},
+{x:worldWidth*0.76,y:worldHeight*0.38,taken:false}
+],
+enemies: [
+{x:worldWidth*0.18,y:worldHeight*0.70,w:46,h:46,dx:1.6,minX:worldWidth*0.14,maxX:worldWidth*0.29,dy:0,hp:2,maxHp:2,type:"heavy"},
+{x:worldWidth*0.44,y:worldHeight*0.54,w:46,h:46,dx:1.4,minX:worldWidth*0.40,maxX:worldWidth*0.55,dy:0,hp:2,maxHp:2,type:"heavy"},
+{x:worldWidth*0.71,y:worldHeight*0.37,w:46,h:46,dx:1.8,minX:worldWidth*0.68,maxX:worldWidth*0.81,dy:0,hp:2,maxHp:2,type:"heavy"}
+],
+lava:false,
+hasDale:false,
+hasBoss:false
+}
+];
+}
+
+let levels = createLevels();
+let currentLevel = 0;
+let platforms = [];
+let coins = [];
+let enemies = [];
+
+let score = 0;
+let levelComplete = false;
+let gameFinished = false;
+let winTimer = 0;
+
+document.addEventListener("keydown", e=>{
+keys[e.code] = true;
+
+if(e.code === "Enter" && !shootPressed && !levelComplete && !gameFinished && !cutscene.active){
+shootPressed = true;
+shootStraight();
+}
+
+if(e.code === "KeyG" && !grenadePressed && !levelComplete && !gameFinished && !cutscene.active && player.hasGrenade){
+grenadePressed = true;
+throwGrenade();
+}
+
+if(e.code === "Space"){
+e.preventDefault();
+}
+});
+
+document.addEventListener("keyup", e=>{
+keys[e.code] = false;
+if(e.code === "Enter") shootPressed = false;
+if(e.code === "KeyG") grenadePressed = false;
+});
+
+window.addEventListener("resize", ()=>{
+const prevLevel = currentLevel;
+const prevFinished = gameFinished;
+const prevLives = lives;
+resizeCanvas();
+levels = createLevels();
+currentLevel = prevLevel;
+gameFinished = prevFinished;
+lives = prevLives;
+cloneLevelData(currentLevel, false);
+});
+
+function startWholeGame(){
+lives = maxLivesPerLevel;
+loadLevel(0);
+}
+
+function loseLife(){
+lives--;
+if(lives <= 0){
+startWholeGame();
+} else {
+cloneLevelData(currentLevel, false);
+}
+}
+
+function setPlayerSpawn(levelIndex){
+player.dx = 0;
+player.dy = 0;
+player.grounded = true;
+player.jumpCount = 0;
+player.facing = 1;
+
+if(levelIndex === 1 && platforms[0]){
+player.x = platforms[0].x + 20;
+player.y = platforms[0].y - player.h;
+return;
+}
+
+player.x = worldWidth * 0.08;
+player.y = worldHeight - 65 - player.h;
+}
+
+function cloneLevelData(levelIndex, resetLives = false){
+platforms = levels[levelIndex].platforms.map(p=>({...p,squash:0}));
+coins = levels[levelIndex].coins.map(c=>({...c}));
+enemies = levels[levelIndex].enemies.map(enemy=>({...enemy}));
+score = 0;
+bullets.length = 0;
+grenades.length = 0;
+explosions.length = 0;
+enemyBullets.length = 0;
+
+setPlayerSpawn(levelIndex);
+player.hasGrenade = levelIndex >= 3;
+walkCycle = 0;
+shootPressed = false;
+grenadePressed = false;
+
+if(resetLives){
+lives = maxLivesPerLevel;
+}
+
+boss.active = levels[levelIndex].hasBoss;
+boss.hp = boss.maxHp;
+boss.x = worldWidth * 0.64;
+boss.y = worldHeight - 275;
+boss.minX = worldWidth * 0.50;
+boss.maxX = worldWidth * 0.90;
+boss.shootCooldown = 70;
+
+if(levels[levelIndex].hasDale){
+dale.x = worldWidth * 0.42;
+dale.y = worldHeight - 135;
+dale.mouthOpen = 0;
+dale.armAngle = 0;
+cutscene.active = true;
+cutscene.phase = 0;
+cutscene.timer = 0;
+player.hasGrenade = false;
+player.x = worldWidth * 0.08;
+player.y = worldHeight - 65 - player.h;
+} else {
+cutscene.active = false;
+}
+}
+
+function loadLevel(levelIndex){
+currentLevel = levelIndex;
+levelComplete = false;
+winTimer = 0;
+confetti.length = 0;
+cloneLevelData(levelIndex, true);
+}
+
+function damageEnemy(enemy, amount){
+enemy.hp -= amount;
+return enemy.hp <= 0;
+}
+
+function shootStraight(){
+const gunX = player.x + player.w / 2 + player.facing * 20;
+const gunY = player.y + 34;
+bullets.push({x:gunX,y:gunY,r:6,dx:12 * player.facing,dy:0});
+}
+
+function throwGrenade(){
+grenades.push({
+x: player.x + player.w / 2,
+y: player.y + 28,
+r: 9,
+dx: 7 * player.facing,
+dy: -10,
+rot: 0
+});
+}
+
+function updateBullets(){
+for(let i = bullets.length - 1; i >= 0; i--){
+const b = bullets[i];
+b.x += b.dx;
+b.y += b.dy;
+
+if(b.x < -20 || b.x > worldWidth + 20 || b.y < -20 || b.y > worldHeight + 20){
+bullets.splice(i,1);
+continue;
+}
+
+let removed = false;
+
+for(let j = enemies.length - 1; j >= 0; j--){
+const enemy = enemies[j];
+if(b.x + b.r > enemy.x && b.x - b.r < enemy.x + enemy.w && b.y + b.r > enemy.y && b.y - b.r < enemy.y + enemy.h){
+bullets.splice(i,1);
+if(damageEnemy(enemy, 1)){
+enemies.splice(j,1);
+}
+removed = true;
+break;
+}
+}
+if(removed) continue;
+
+if(boss.active){
+if(
+b.x + b.r > boss.x &&
+b.x - b.r < boss.x + boss.w &&
+b.y + b.r > boss.y &&
+b.y - b.r < boss.y + boss.h
+){
+bullets.splice(i,1);
+boss.hp--;
+if(boss.hp <= 0){
+boss.active = false;
+levelComplete = true;
+winTimer = 180;
+spawnConfettiBurst();
+}
+}
+}
+}
+}
+
+function updateGrenades(){
+for(let i = grenades.length - 1; i >= 0; i--){
+const g = grenades[i];
+g.dy += 0.45;
+g.x += g.dx;
+g.y += g.dy;
+g.rot += 0.2;
+
+let exploded = false;
+
+platforms.forEach(p=>{
+if(
+g.x + g.r > p.x &&
+g.x - g.r < p.x + p.w &&
+g.y + g.r > p.y &&
+g.y - g.r < p.y + p.h &&
+g.dy > 0
+){
+explode(g.x, g.y);
+grenades.splice(i,1);
+exploded = true;
+}
+});
+
+if(exploded) continue;
+
+if(g.y > worldHeight - 10){
+explode(g.x, g.y);
+grenades.splice(i,1);
+}
+}
+}
+
+function explode(x, y){
+explosions.push({x,y,r:10,maxR:70,life:24});
+
+for(let i = enemies.length - 1; i >= 0; i--){
+const e = enemies[i];
+const ex = e.x + e.w/2 - x;
+const ey = e.y + e.h/2 - y;
+const dist = Math.sqrt(ex*ex + ey*ey);
+if(dist < 85){
+if(damageEnemy(e, 1)){
+enemies.splice(i,1);
+}
+}
+}
+
+if(boss.active){
+const bx = boss.x + boss.w/2 - x;
+const by = boss.y + boss.h/2 - y;
+const dist = Math.sqrt(bx*bx + by*by);
+if(dist < 120){
+boss.hp = Math.max(0, boss.hp - 2);
+if(boss.hp <= 0){
+boss.active = false;
+levelComplete = true;
+winTimer = 180;
+spawnConfettiBurst();
+}
+}
+}
+}
+
+function updateExplosions(){
+for(let i = explosions.length - 1; i >= 0; i--){
+const ex = explosions[i];
+ex.life--;
+ex.r += (ex.maxR - ex.r) * 0.28;
+if(ex.life <= 0) explosions.splice(i,1);
+}
+}
+
+function updateEnemyBullets(){
+for(let i = enemyBullets.length - 1; i >= 0; i--){
+const b = enemyBullets[i];
+b.x += b.dx;
+b.y += b.dy;
+
+if(
+b.x < -80 ||
+b.x > worldWidth + 80 ||
+b.y < -80 ||
+b.y > worldHeight + 80
+){
+enemyBullets.splice(i,1);
+continue;
+}
+
+if(
+b.x + b.w > player.x &&
+b.x < player.x + player.w &&
+b.y + b.h > player.y &&
+b.y < player.y + player.h
+){
+enemyBullets.splice(i,1);
+loseLife();
+return;
+}
+}
+}
+
+function drawBullets(){
+bullets.forEach(b=>{
+ctx.fillStyle = "#f5c542";
+ctx.fillRect(b.x - 8, b.y - 3, 16, 6);
+ctx.fillStyle = "#1f1f1f";
+ctx.fillRect(b.x + (b.dx > 0 ? 6 : -10), b.y - 2, 4, 4);
+});
+}
+
+function drawEnemyBullets(){
+enemyBullets.forEach(b=>{
+ctx.save();
+ctx.translate(b.x + b.w/2, b.y + b.h/2);
+ctx.rotate(Math.atan2(b.dy, b.dx));
+ctx.fillStyle = "#6b2d12";
+ctx.fillRect(-16, -6, 32, 12);
+ctx.fillStyle = "#1a1a1a";
+ctx.fillRect(6, -4, 12, 8);
+ctx.fillStyle = "#ffb347";
+ctx.beginPath();
+ctx.arc(-12, 0, 6, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+});
+}
+
+function drawGrenades(){
+grenades.forEach(g=>{
+ctx.save();
+ctx.translate(g.x, g.y);
+ctx.rotate(g.rot);
+ctx.fillStyle = "#3c6e47";
+ctx.beginPath();
+ctx.arc(0,0,g.r,0,Math.PI*2);
+ctx.fill();
+ctx.fillStyle = "#2a2a2a";
+ctx.fillRect(-3,-12,6,6);
+ctx.restore();
+});
+}
+
+function drawExplosions(){
+explosions.forEach(ex=>{
+ctx.beginPath();
+ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI*2);
+ctx.fillStyle = "rgba(255,140,0,0.35)";
+ctx.fill();
+ctx.beginPath();
+ctx.arc(ex.x, ex.y, ex.r * 0.55, 0, Math.PI*2);
+ctx.fillStyle = "rgba(255,220,120,0.45)";
+ctx.fill();
+});
+}
+
+function spawnConfettiBurst(){
+for(let i = 0; i < 180; i++){
+confetti.push({
+x: worldWidth / 2,
+y: worldHeight * 0.15,
+w: 6 + Math.random() * 7,
+h: 8 + Math.random() * 10,
+dx: (Math.random() - 0.5) * 12,
+dy: Math.random() * -11 - 4,
+gravity: 0.20 + Math.random() * 0.10,
+rotation: Math.random() * Math.PI * 2,
+spin: (Math.random() - 0.5) * 0.25,
+color: confettiColors[Math.floor(Math.random() * confettiColors.length)]
+});
+}
+}
+
+function updateConfetti(){
+for(let i = confetti.length - 1; i >= 0; i--){
+const p = confetti[i];
+p.x += p.dx;
+p.y += p.dy;
+p.dy += p.gravity;
+p.rotation += p.spin;
+if(p.y > worldHeight + 40) confetti.splice(i,1);
+}
+}
+
+function drawConfetti(){
+confetti.forEach(p=>{
+ctx.save();
+ctx.translate(p.x, p.y);
+ctx.rotate(p.rotation);
+ctx.fillStyle = p.color;
+ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+ctx.restore();
+});
+}
+
+function updateEnemies(){
+enemies.forEach(enemy=>{
+enemy.x += enemy.dx;
+if(enemy.x <= enemy.minX || enemy.x + enemy.w >= enemy.maxX){
+enemy.dx *= -1;
+}
+enemy.dy += gravity;
+enemy.y += enemy.dy;
+
+platforms.forEach(p=>{
+if(enemy.x < p.x + p.w && enemy.x + enemy.w > p.x && enemy.y < p.y + p.h && enemy.y + enemy.h > p.y){
+if(enemy.dy >= 0 && enemy.y + enemy.h - enemy.dy <= p.y + 12){
+enemy.y = p.y - enemy.h;
+if(p.type === "trampoline"){
+enemy.dy = trampolineBoost * 0.82;
+p.squash = 8;
+} else {
+enemy.dy = 0;
+}
+}
+}
+});
+});
+}
+
+function updateBoss(){
+if(!boss.active) return;
+
+boss.x += boss.dx;
+
+if(boss.x <= boss.minX || boss.x + boss.w >= boss.maxX){
+boss.dx *= -1;
+}
+
+boss.shootCooldown--;
+
+if(boss.shootCooldown <= 0){
+const startX = boss.x + boss.w / 2;
+const startY = boss.y + 85;
+
+const targetX = player.x + player.w / 2;
+const targetY = player.y + player.h / 2;
+
+const vx = targetX - startX;
+const vy = targetY - startY;
+const len = Math.sqrt(vx * vx + vy * vy) || 1;
+const speed = 6.5;
+
+enemyBullets.push({
+x: startX,
+y: startY,
+w: 22,
+h: 22,
+dx: (vx / len) * speed,
+dy: (vy / len) * speed
+});
+
+boss.shootCooldown = 55;
+}
+}
+
+function drawEnemies(){
+if(levelComplete || gameFinished) return;
+
+enemies.forEach(enemy=>{
+if(enemy.type === "heavy"){
+ctx.fillStyle = "#2f4858";
+ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
+ctx.fillStyle = "#111";
+ctx.fillRect(enemy.x + 8, enemy.y + 10, 7, 7);
+ctx.fillRect(enemy.x + 30, enemy.y + 10, 7, 7);
+ctx.fillStyle = "#5bc0be";
+ctx.fillRect(enemy.x + 10, enemy.y + 26, enemy.w - 20, 8);
+
+ctx.fillStyle = "#00000033";
+ctx.fillRect(enemy.x, enemy.y - 10, enemy.w, 6);
+ctx.fillStyle = "#ff6b6b";
+ctx.fillRect(enemy.x, enemy.y - 10, enemy.w * (enemy.hp / enemy.maxHp), 6);
+return;
+}
+
+ctx.fillStyle = "#4f772d";
+ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
+ctx.fillStyle = "#000";
+ctx.fillRect(enemy.x + 6, enemy.y + 9, 5, 5);
+ctx.fillRect(enemy.x + 22, enemy.y + 9, 5, 5);
+ctx.fillStyle = "#35561d";
+ctx.fillRect(enemy.x + 8, enemy.y + enemy.h, 5, 8);
+ctx.fillRect(enemy.x + 21, enemy.y + enemy.h, 5, 8);
+});
+}
+
+function drawBoss(){
+if(!boss.active) return;
+
+ctx.fillStyle = "#5b0f0f";
+ctx.fillRect(boss.x, boss.y, boss.w, boss.h);
+
+ctx.fillStyle = "#2b0606";
+ctx.fillRect(boss.x + 18, boss.y + 26, 34, 34);
+ctx.fillRect(boss.x + boss.w - 52, boss.y + 26, 34, 34);
+
+ctx.fillStyle = "#ffffff";
+ctx.fillRect(boss.x + 28, boss.y + 36, 10, 10);
+ctx.fillRect(boss.x + boss.w - 42, boss.y + 36, 10, 10);
+
+ctx.fillStyle = "#2b2b2b";
+ctx.fillRect(boss.x - 52, boss.y + 78, 108, 24);
+ctx.fillStyle = "#111";
+ctx.fillRect(boss.x - 10, boss.y + 84, 44, 12);
+ctx.fillStyle = "#5c3b25";
+ctx.fillRect(boss.x + 2, boss.y + 102, 18, 36);
+
+ctx.fillStyle = "#3b0909";
+ctx.fillRect(boss.x + 42, boss.y + 150, 24, 60);
+ctx.fillRect(boss.x + boss.w - 66, boss.y + 150, 24, 60);
+
+ctx.fillStyle = "#7a1a1a";
+ctx.fillRect(boss.x + 42, boss.y + 82, boss.w - 84, 44);
+
+ctx.fillStyle = "#2b0606";
+ctx.fillRect(boss.x + 58, boss.y + 96, boss.w - 116, 10);
+}
+
+function handleEnemyCollision(){
+for(let i = enemies.length - 1; i >= 0; i--){
+const enemy = enemies[i];
+const collide =
+player.x < enemy.x + enemy.w &&
+player.x + player.w > enemy.x &&
+player.y < enemy.y + enemy.h &&
+player.y + player.h > enemy.y;
+
+if(collide){
+loseLife();
+return;
+}
+}
+
+if(boss.active){
+const collide =
+player.x < boss.x + boss.w &&
+player.x + player.w > boss.x &&
+player.y < boss.y + boss.h &&
+player.y + player.h > boss.y;
+
+if(collide){
+loseLife();
+return;
+}
+}
+}
+
+function checkLavaCollision(){
+if(!levels[currentLevel].lava) return false;
+return player.y + player.h >= worldHeight - lavaHeight;
+}
+
+function checkCoinWin(){
+if(levels[currentLevel].hasBoss) return;
+if(!levelComplete && score === coins.length){
+levelComplete = true;
+winTimer = 180;
+spawnConfettiBurst();
+}
+}
+
+function nextLevel(){
+if(currentLevel < levels.length - 1){
+loadLevel(currentLevel + 1);
+} else {
+gameFinished = true;
+spawnConfettiBurst();
+}
+}
+
+function handleJump(){
+if(keys["Space"] && !keys.__jumpLock){
+if(player.jumpCount < player.maxJumps){
+player.dy = player.jump;
+player.jumpCount++;
+player.grounded = false;
+}
+keys.__jumpLock = true;
+}
+if(!keys["Space"]) keys.__jumpLock = false;
+}
+
+function updateCutscene(){
+cutscene.timer++;
+
+player.dx = 0;
+player.dy = 0;
+player.grounded = true;
+player.y = worldHeight - 65 - player.h;
+
+if(cutscene.phase === 0){
+player.facing = 1;
+if(player.x < dale.x - 120){
+player.x += 2.5;
+walkCycle += 0.2;
+} else {
+cutscene.phase = 1;
+cutscene.timer = 0;
+}
+}
+else if(cutscene.phase === 1){
+walkCycle = 0;
+player.facing = 1;
+dale.mouthOpen = (Math.sin(cutscene.timer * 0.35) + 1) * 0.5;
+if(cutscene.timer > 140){
+cutscene.phase = 2;
+cutscene.timer = 0;
+}
+}
+else if(cutscene.phase === 2){
+dale.mouthOpen = 0;
+dale.armAngle = Math.min(1, cutscene.timer / 30);
+if(cutscene.timer > 40){
+cutscene.phase = 3;
+cutscene.timer = 0;
+player.hasGrenade = true;
+}
+}
+else if(cutscene.phase === 3){
+dale.armAngle = 1;
+if(cutscene.timer > 40){
+cutscene.active = false;
+dale.armAngle = 0;
+}
+}
+}
+
+function update(){
+platforms.forEach(p=>{
+if(p.type === "trampoline" && p.squash > 0){
+p.squash *= 0.72;
+if(p.squash < 0.2) p.squash = 0;
+}
+});
+
+if(gameFinished){
+updateConfetti();
+return;
+}
+
+if(levelComplete){
+updateConfetti();
+winTimer--;
+if(winTimer <= 0 && confetti.length === 0) nextLevel();
+return;
+}
+
+if(cutscene.active){
+updateCutscene();
+updateExplosions();
+return;
+}
+
+player.dx = 0;
+
+if(keys["KeyA"]){
+player.dx = -player.speed;
+player.facing = -1;
+}
+if(keys["KeyD"]){
+player.dx = player.speed;
+player.facing = 1;
+}
+
+player.x += player.dx;
+
+if(Math.abs(player.dx) > 0){
+walkCycle += 0.22;
+} else {
+walkCycle = 0;
+}
+
+handleJump();
+
+player.dy += gravity;
+player.y += player.dy;
+player.grounded = false;
+
+platforms.forEach(p=>{
+if(player.x < p.x + p.w && player.x + player.w > p.x && player.y < p.y + p.h && player.y + player.h > p.y){
+if(player.dy >= 0 && player.y + player.h - player.dy <= p.y + 12){
+player.y = p.y - player.h;
+player.grounded = true;
+player.jumpCount = 0;
+if(p.type === "trampoline"){
+player.dy = trampolineBoost;
+p.squash = 10;
+} else {
+player.dy = 0;
+}
+}
+}
+});
+
+coins.forEach(c=>{
+if(!c.taken){
+const distX = player.x + player.w/2 - c.x;
+const distY = player.y + player.h/2 - c.y;
+const dist = Math.sqrt(distX*distX + distY*distY);
+if(dist < 32){
+c.taken = true;
+score++;
+}
+}
+});
+
+updateEnemies();
+updateBoss();
+updateBullets();
+updateGrenades();
+updateExplosions();
+updateEnemyBullets();
+handleEnemyCollision();
+checkCoinWin();
+
+if(checkLavaCollision()){
+loseLife();
+return;
+}
+
+if(player.y > worldHeight + 100){
+loseLife();
+return;
+}
+}
+
+function drawRoomBackground(){
+ctx.fillStyle = "#d8c3aa";
+ctx.fillRect(0,0,worldWidth,worldHeight);
+
+ctx.fillStyle = "#c89f73";
+ctx.fillRect(0,worldHeight - 105,worldWidth,105);
+
+ctx.fillStyle = "#ad7f56";
+ctx.fillRect(0,worldHeight - 112,worldWidth,10);
+
+ctx.fillStyle = "#f0e2c8";
+ctx.fillRect(worldWidth * 0.70,worldHeight * 0.12,worldWidth * 0.16,worldHeight * 0.18);
+ctx.fillStyle = "#9dd2f0";
+ctx.fillRect(worldWidth * 0.714,worldHeight * 0.145,worldWidth * 0.135,worldHeight * 0.135);
+ctx.strokeStyle = "#7f5539";
+ctx.lineWidth = 7;
+ctx.strokeRect(worldWidth * 0.70,worldHeight * 0.12,worldWidth * 0.16,worldHeight * 0.18);
+ctx.beginPath();
+ctx.moveTo(worldWidth * 0.78,worldHeight * 0.12);
+ctx.lineTo(worldWidth * 0.78,worldHeight * 0.30);
+ctx.moveTo(worldWidth * 0.70,worldHeight * 0.21);
+ctx.lineTo(worldWidth * 0.86,worldHeight * 0.21);
+ctx.stroke();
+
+ctx.fillStyle = "rgba(255,255,255,0.15)";
+for(let i = 0; i < worldWidth; i += 82){
+ctx.fillRect(i,0,26,worldHeight - 112);
+}
+}
+
+function drawSpring(x, y1, y2, width){
+ctx.strokeStyle = "#d7dee7";
+ctx.lineWidth = 3;
+ctx.beginPath();
+const segments = 6;
+const step = (y2 - y1) / segments;
+ctx.moveTo(x, y1);
+for(let i = 1; i < segments; i++){
+const dir = i % 2 === 0 ? -1 : 1;
+ctx.lineTo(x + dir * width / 2, y1 + step * i);
+}
+ctx.lineTo(x, y2);
+ctx.stroke();
+}
+
+function drawPlatform(p){
+if(p.type === "trampoline"){
+const squash = p.squash || 0;
+const topY = p.y + squash * 0.45;
+const topH = Math.max(10, p.h - squash * 0.35);
+const springTop = topY + topH;
+const springBottom = p.y + p.h + 18;
+
+ctx.save();
+ctx.strokeStyle = "#4b3527";
+ctx.lineWidth = 5;
+ctx.beginPath();
+ctx.moveTo(p.x + 16, p.y + p.h + 26);
+ctx.lineTo(p.x + 28, p.y + p.h + 4);
+ctx.moveTo(p.x + p.w - 16, p.y + p.h + 26);
+ctx.lineTo(p.x + p.w - 28, p.y + p.h + 4);
+ctx.stroke();
+
+ctx.fillStyle = "#5d4037";
+ctx.fillRect(p.x + 12, p.y + p.h + 16, p.w - 24, 6);
+ctx.fillStyle = "#6d4c41";
+ctx.fillRect(p.x + 10, p.y + 6, 8, p.h + 14);
+ctx.fillRect(p.x + p.w - 18, p.y + 6, 8, p.h + 14);
+
+drawSpring(p.x + 24, springTop, springBottom, 12);
+drawSpring(p.x + p.w - 24, springTop, springBottom, 12);
+
+ctx.fillStyle = "#1f2937";
+ctx.fillRect(p.x, topY, p.w, topH);
+ctx.fillStyle = "#59c3ff";
+ctx.fillRect(p.x + 8, topY + 4, p.w - 16, topH - 8);
+ctx.fillStyle = "rgba(255,255,255,0.35)";
+ctx.fillRect(p.x + 12, topY + 6, p.w - 24, 4);
+
+ctx.strokeStyle = "rgba(255,255,255,0.28)";
+ctx.lineWidth = 1.5;
+for(let i = p.x + 18; i < p.x + p.w - 12; i += 18){
+ctx.beginPath();
+ctx.moveTo(i, topY + 5);
+ctx.lineTo(i + 8, topY + topH - 5);
+ctx.stroke();
+}
+
+ctx.fillStyle = "#111827";
+ctx.fillRect(p.x + 6, topY + topH - 5, p.w - 12, 5);
+ctx.restore();
+return;
+}
+
+ctx.fillStyle = "#73482d";
+ctx.fillRect(p.x,p.y,p.w,p.h);
+ctx.fillStyle = "#996845";
+ctx.fillRect(p.x,p.y,p.w,6);
+ctx.fillStyle = "#583620";
+ctx.fillRect(p.x,p.y+p.h-4,p.w,4);
+for(let i = p.x + 18; i < p.x + p.w - 10; i += 55){
+ctx.fillStyle = "#4d2f1d";
+ctx.fillRect(i,p.y+7,4,8);
+}
+}
+
+function drawLava(){
+if(!levels[currentLevel].lava) return;
+ctx.fillStyle = "#ff5a1f";
+ctx.fillRect(0, worldHeight - lavaHeight, worldWidth, lavaHeight);
+ctx.fillStyle = "#ffb347";
+for(let i = 0; i < worldWidth; i += 44){
+ctx.beginPath();
+ctx.arc(i + 20, worldHeight - lavaHeight + 12, 15, Math.PI, 0);
+ctx.fill();
+}
+}
+
+function drawCoins(){
+coins.forEach(c=>{
+if(!c.taken){
+ctx.beginPath();
+ctx.arc(c.x,c.y,12,0,Math.PI*2);
+ctx.fillStyle = "gold";
+ctx.fill();
+ctx.strokeStyle = "#c99700";
+ctx.lineWidth = 2;
+ctx.stroke();
+}
+});
+}
+
+function drawCharacter(x, y, facing, shirt, mouthOpen, armLift, isDale){
+const moving = Math.abs(armLift) < 0.2 ? Math.sin(walkCycle) * 10 : 0;
+const bodyX = x + 24;
+const bodyY = y + 18;
+
+ctx.save();
+ctx.lineWidth = 4;
+ctx.lineCap = "round";
+ctx.strokeStyle = "#2b2118";
+
+ctx.beginPath();
+ctx.fillStyle = isDale ? "#f1c27d" : "#ffd7b5";
+ctx.arc(bodyX, y + 12, 10, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+
+ctx.fillStyle = isDale ? "#5b3a29" : "#5d4037";
+ctx.fillRect(bodyX - 10, y + 2, 20, 6);
+
+ctx.fillStyle = "#111";
+ctx.fillRect(bodyX - 5, y + 10, 2, 2);
+ctx.fillRect(bodyX + 3, y + 10, 2, 2);
+
+ctx.fillStyle = "#7a1f1f";
+ctx.fillRect(bodyX - 5, y + 17, 10, 2 + mouthOpen * 6);
+
+ctx.beginPath();
+ctx.moveTo(bodyX, bodyY + 4);
+ctx.lineTo(bodyX, bodyY + 28);
+ctx.stroke();
+
+ctx.fillStyle = shirt;
+ctx.fillRect(bodyX - 8, bodyY + 6, 16, 18);
+
+ctx.save();
+ctx.translate(bodyX, bodyY + 12);
+ctx.scale(facing,1);
+ctx.beginPath();
+ctx.moveTo(0,0);
+ctx.lineTo(-14, 12 + moving * 0.2);
+ctx.moveTo(0,0);
+ctx.lineTo(16, 10 - moving * 0.2 - armLift * 10);
+ctx.stroke();
+ctx.restore();
+
+ctx.beginPath();
+ctx.moveTo(bodyX, bodyY + 28);
+ctx.lineTo(bodyX - 10, bodyY + 48 + moving * 0.25);
+ctx.moveTo(bodyX, bodyY + 28);
+ctx.lineTo(bodyX + 10, bodyY + 48 - moving * 0.25);
+ctx.stroke();
+
+ctx.restore();
+}
+
+function drawDale(){
+if(!levels[currentLevel].hasDale) return;
+drawCharacter(dale.x, dale.y, -1, "#8e44ad", dale.mouthOpen, dale.armAngle, true);
+
+if(cutscene.phase >= 2 && cutscene.phase <= 3){
+ctx.fillStyle = "#3c6e47";
+ctx.beginPath();
+ctx.arc(dale.x - 10, dale.y + 34, 8, 0, Math.PI*2);
+ctx.fill();
+ctx.fillStyle = "#222";
+ctx.fillRect(dale.x - 13, dale.y + 22, 6, 5);
+}
+}
+
+function drawPlayer(){
+if(levelComplete || gameFinished) return;
+drawCharacter(player.x, player.y, player.facing, "#1565c0", 0, 0, false);
+}
+
+function drawGun(){
+if(levelComplete || gameFinished || cutscene.active) return;
+
+const gunX = player.x + player.w / 2 + player.facing * 10;
+const gunY = player.y + 34;
+
+ctx.save();
+ctx.translate(gunX, gunY);
+ctx.scale(player.facing, 1);
+ctx.fillStyle = "#2d2d2d";
+ctx.fillRect(0,-5,30,10);
+ctx.fillStyle = "#111";
+ctx.fillRect(22,-3,14,6);
+ctx.fillStyle = "#5c3b25";
+ctx.fillRect(6,5,10,16);
+ctx.restore();
+}
+
+function drawBossHP(){
+if(!boss.active) return;
+
+const barW = 420;
+const barH = 24;
+const x = worldWidth / 2 - barW / 2;
+const y = 26;
+
+ctx.fillStyle = "#311";
+ctx.fillRect(x, y, barW, barH);
+
+ctx.fillStyle = "#d62828";
+ctx.fillRect(x, y, barW * (boss.hp / boss.maxHp), barH);
+
+ctx.strokeStyle = "#fff3";
+ctx.lineWidth = 2;
+ctx.strokeRect(x, y, barW, barH);
+
+ctx.fillStyle = "#2d1e12";
+ctx.font = "20px Arial";
+ctx.fillText("Boss HP: " + boss.hp + " / " + boss.maxHp, x + 120, y + 19);
+}
+
+function drawLives(){
+ctx.fillStyle = "#2d1e12";
+ctx.font = "24px Arial";
+ctx.fillText("Lives: " + lives, worldWidth - 130, 42);
+}
+
+function drawUI(){
+ctx.fillStyle = "#2d1e12";
+ctx.font = "30px Arial";
+ctx.fillText("Coins: " + score,26,42);
+ctx.font = "26px Arial";
+ctx.fillText("Level: " + (currentLevel + 1),26,78);
+
+if(cutscene.active){
+ctx.font = "20px Arial";
+ctx.fillText("Дейл что-то объясняет...",26,112);
+drawLives();
+return;
+}
+
+ctx.font = "20px Arial";
+let controls = "A/D - движение, Space - двойной прыжок, Enter - выстрел";
+if(player.hasGrenade) controls += ", G - граната";
+ctx.fillText(controls,26,112);
+
+if(currentLevel === 4 && !gameFinished){
+ctx.fillText("Босс очень толстый: 200 HP",26,146);
+}
+if(currentLevel === 5 && !gameFinished){
+ctx.fillText("Новые монстры: нужно 2 пули или 2 гранаты",26,146);
+}
+
+drawLives();
+drawBossHP();
+
+if(gameFinished){
+ctx.fillStyle = "#3a2515";
+ctx.font = "bold 54px Arial";
+ctx.fillText("ИГРА ПРОЙДЕНА!", worldWidth * 0.37, worldHeight * 0.18);
+}
+}
+
+function draw(){
+ctx.clearRect(0,0,worldWidth,worldHeight);
+drawRoomBackground();
+if(levels[currentLevel].lava) drawLava();
+platforms.forEach(drawPlatform);
+drawCoins();
+drawDale();
+drawEnemies();
+drawBoss();
+drawPlayer();
+drawGun();
+drawBullets();
+drawEnemyBullets();
+drawGrenades();
+drawExplosions();
+drawConfetti();
+drawUI();
+}
+
+function loop(){
+update();
+draw();
+requestAnimationFrame(loop);
+}
+
+startWholeGame();
+loop();
+</script>
+</body>
+</html>
