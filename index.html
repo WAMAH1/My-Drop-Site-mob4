@@ -42,9 +42,10 @@ window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
 
 const gravity = 0.7;
-const lavaHeight = 70;
-const trampolineBoost = -22;
+const lavaHeight = 90;
+const trampolineBoost = -24;
 const maxLivesPerLevel = 3;
+const maxSpawnedHeavy = 4;
 
 const player = {
 x:100,
@@ -85,6 +86,57 @@ maxHp:200,
 shootCooldown:0
 };
 
+const checkpoint = {
+active:false,
+x:0,
+y:0,
+w:34,
+h:70,
+level:5,
+reached:false,
+spawnX:0,
+spawnY:0
+};
+
+const respawnPoint = {
+x:0,
+y:0
+};
+
+const bazooka = {
+active:false,
+x:0,
+y:0,
+w:80,
+h:22,
+taken:true
+};
+
+const groundGrenade = {
+active:false,
+x:0,
+y:0,
+w:22,
+h:22,
+taken:false
+};
+
+const bikeBoss = {
+active:false,
+x:0,
+y:0,
+w:120,
+h:70,
+dx:5.4,
+escaping:false,
+grabbedBazooka:false
+};
+
+const chaseScene = {
+active:false,
+timer:0
+};
+
 const keys = {};
 const bullets = [];
 const grenades = [];
@@ -103,6 +155,13 @@ active:false,
 phase:0,
 timer:0
 };
+
+let spawnTimer = 0;
+let spawnCooldown = 140;
+let activeSpawnPoints = [];
+
+let cheatTPresses = [];
+const cheatWindowMs = 1400;
 
 function createLevels(){
 return [
@@ -125,7 +184,9 @@ enemies: [
 ],
 lava:false,
 hasDale:false,
-hasBoss:false
+hasBoss:false,
+spawnPoints:[],
+hasBazookaScene:false
 },
 {
 platforms: [
@@ -148,7 +209,9 @@ enemies: [
 ],
 lava:true,
 hasDale:false,
-hasBoss:false
+hasBoss:false,
+spawnPoints:[],
+hasBazookaScene:false
 },
 {
 platforms: [
@@ -171,7 +234,9 @@ enemies: [
 ],
 lava:false,
 hasDale:false,
-hasBoss:false
+hasBoss:false,
+spawnPoints:[],
+hasBazookaScene:false
 },
 {
 platforms: [
@@ -192,7 +257,9 @@ enemies: [
 ],
 lava:false,
 hasDale:true,
-hasBoss:false
+hasBoss:false,
+spawnPoints:[],
+hasBazookaScene:false
 },
 {
 platforms: [
@@ -205,7 +272,9 @@ coins: [],
 enemies: [],
 lava:false,
 hasDale:false,
-hasBoss:true
+hasBoss:true,
+spawnPoints:[],
+hasBazookaScene:false
 },
 {
 platforms: [
@@ -226,7 +295,51 @@ enemies: [
 ],
 lava:false,
 hasDale:false,
-hasBoss:false
+hasBoss:false,
+spawnPoints:[],
+hasBazookaScene:false
+},
+{
+platforms: [
+{x:worldWidth*0.05,y:worldHeight*0.82,w:worldWidth*0.14,h:22,type:"trampoline"},
+{x:worldWidth*0.24,y:worldHeight*0.68,w:worldWidth*0.14,h:22,type:"trampoline"},
+{x:worldWidth*0.43,y:worldHeight*0.54,w:worldWidth*0.14,h:22,type:"trampoline"},
+{x:worldWidth*0.62,y:worldHeight*0.40,w:worldWidth*0.14,h:22,type:"trampoline"},
+{x:worldWidth*0.80,y:worldHeight*0.26,w:worldWidth*0.12,h:22,type:"trampoline"}
+],
+coins: [
+{x:worldWidth*0.12,y:worldHeight*0.76,taken:false},
+{x:worldWidth*0.31,y:worldHeight*0.62,taken:false},
+{x:worldWidth*0.50,y:worldHeight*0.48,taken:false},
+{x:worldWidth*0.69,y:worldHeight*0.34,taken:false},
+{x:worldWidth*0.86,y:worldHeight*0.20,taken:false}
+],
+enemies: [],
+lava:true,
+hasDale:false,
+hasBoss:false,
+spawnPoints: [
+{x:worldWidth*0.08,y:worldHeight*0.82-46,minX:worldWidth*0.05,maxX:worldWidth*0.17},
+{x:worldWidth*0.27,y:worldHeight*0.68-46,minX:worldWidth*0.24,maxX:worldWidth*0.36},
+{x:worldWidth*0.46,y:worldHeight*0.54-46,minX:worldWidth*0.43,maxX:worldWidth*0.55},
+{x:worldWidth*0.65,y:worldHeight*0.40-46,minX:worldWidth*0.62,maxX:worldWidth*0.74},
+{x:worldWidth*0.83,y:worldHeight*0.26-46,minX:worldWidth*0.80,maxX:worldWidth*0.89}
+],
+hasBazookaScene:false
+},
+{
+platforms: [
+{x:0,y:worldHeight-65,w:worldWidth,h:65,type:"normal"},
+{x:worldWidth*0.24,y:worldHeight*0.72,w:worldWidth*0.16,h:20,type:"normal"},
+{x:worldWidth*0.52,y:worldHeight*0.58,w:worldWidth*0.16,h:20,type:"normal"}
+],
+coins: [],
+enemies: [],
+lava:false,
+hasDale:false,
+hasBoss:false,
+spawnPoints:[],
+hasBazookaScene:true
 }
 ];
 }
@@ -245,12 +358,16 @@ let winTimer = 0;
 document.addEventListener("keydown", e=>{
 keys[e.code] = true;
 
-if(e.code === "Enter" && !shootPressed && !levelComplete && !gameFinished && !cutscene.active){
+if(e.code === "KeyT"){
+registerSkipPress();
+}
+
+if(e.code === "Enter" && !shootPressed && !levelComplete && !gameFinished && !cutscene.active && !chaseScene.active){
 shootPressed = true;
 shootStraight();
 }
 
-if(e.code === "KeyG" && !grenadePressed && !levelComplete && !gameFinished && !cutscene.active && player.hasGrenade){
+if(e.code === "KeyG" && !grenadePressed && !levelComplete && !gameFinished && !cutscene.active && !chaseScene.active && player.hasGrenade){
 grenadePressed = true;
 throwGrenade();
 }
@@ -278,6 +395,20 @@ lives = prevLives;
 cloneLevelData(currentLevel, false);
 });
 
+function registerSkipPress(){
+const now = Date.now();
+cheatTPresses.push(now);
+cheatTPresses = cheatTPresses.filter(t => now - t <= cheatWindowMs);
+
+if(cheatTPresses.length >= 3 && !gameFinished){
+cheatTPresses = [];
+levelComplete = true;
+winTimer = 20;
+confetti.length = 0;
+spawnConfettiBurst();
+}
+}
+
 function startWholeGame(){
 lives = maxLivesPerLevel;
 loadLevel(0);
@@ -289,6 +420,22 @@ if(lives <= 0){
 startWholeGame();
 } else {
 cloneLevelData(currentLevel, false);
+}
+}
+
+function setupCheckpoint(levelIndex){
+checkpoint.active = false;
+checkpoint.reached = false;
+checkpoint.spawnX = 0;
+checkpoint.spawnY = 0;
+
+if(levelIndex === 5){
+checkpoint.active = true;
+checkpoint.level = 5;
+checkpoint.x = worldWidth * 0.10;
+checkpoint.y = worldHeight - 65 - 70;
+checkpoint.spawnX = checkpoint.x - 10;
+checkpoint.spawnY = worldHeight - 65 - player.h;
 }
 }
 
@@ -305,22 +452,67 @@ player.y = platforms[0].y - player.h;
 return;
 }
 
+if(levelIndex === 5 && checkpoint.reached){
+player.x = respawnPoint.x;
+player.y = respawnPoint.y;
+return;
+}
+
 player.x = worldWidth * 0.08;
 player.y = worldHeight - 65 - player.h;
+
+if(levelIndex === 6 && platforms[0]){
+player.x = platforms[0].x + 16;
+player.y = platforms[0].y - player.h;
+}
+
+if(levelIndex === 7){
+player.x = worldWidth * 0.10;
+player.y = worldHeight - 65 - player.h;
+}
 }
 
 function cloneLevelData(levelIndex, resetLives = false){
 platforms = levels[levelIndex].platforms.map(p=>({...p,squash:0}));
 coins = levels[levelIndex].coins.map(c=>({...c}));
 enemies = levels[levelIndex].enemies.map(enemy=>({...enemy}));
+activeSpawnPoints = levels[levelIndex].spawnPoints.map(point=>({...point}));
 score = 0;
 bullets.length = 0;
 grenades.length = 0;
 explosions.length = 0;
 enemyBullets.length = 0;
+spawnTimer = 0;
+
+setupCheckpoint(levelIndex);
+
+if(levelIndex === 5){
+respawnPoint.x = worldWidth * 0.08;
+respawnPoint.y = worldHeight - 65 - player.h;
+}
+
+bazooka.active = levels[levelIndex].hasBazookaScene;
+bazooka.taken = true;
+bazooka.x = worldWidth * 0.42;
+bazooka.y = worldHeight - 87;
+
+groundGrenade.active = levels[levelIndex].hasBazookaScene;
+groundGrenade.taken = false;
+groundGrenade.x = worldWidth * 0.30;
+groundGrenade.y = worldHeight - 87;
+
+bikeBoss.active = levels[levelIndex].hasBazookaScene;
+bikeBoss.escaping = levels[levelIndex].hasBazookaScene;
+bikeBoss.grabbedBazooka = levels[levelIndex].hasBazookaScene;
+bikeBoss.x = worldWidth * 0.64;
+bikeBoss.y = worldHeight - 135;
+bikeBoss.dx = 5.4;
+
+chaseScene.active = levels[levelIndex].hasBazookaScene;
+chaseScene.timer = 0;
 
 setPlayerSpawn(levelIndex);
-player.hasGrenade = levelIndex >= 3;
+player.hasGrenade = levelIndex >= 3 && !levels[levelIndex].hasBazookaScene;
 walkCycle = 0;
 shootPressed = false;
 grenadePressed = false;
@@ -364,6 +556,37 @@ cloneLevelData(levelIndex, true);
 function damageEnemy(enemy, amount){
 enemy.hp -= amount;
 return enemy.hp <= 0;
+}
+
+function spawnHeavyEnemy(){
+if(currentLevel !== 6) return;
+
+const heavyCount = enemies.filter(enemy => enemy.type === "heavySpawner").length;
+if(heavyCount >= maxSpawnedHeavy) return;
+if(activeSpawnPoints.length === 0) return;
+
+const point = activeSpawnPoints[Math.floor(Math.random() * activeSpawnPoints.length)];
+
+const occupied = enemies.some(enemy =>
+Math.abs((enemy.x + enemy.w/2) - point.x) < 40 &&
+Math.abs(enemy.y - point.y) < 20
+);
+
+if(occupied) return;
+
+enemies.push({
+x:point.x,
+y:point.y,
+w:46,
+h:46,
+dx:Math.random() > 0.5 ? 1.6 : -1.6,
+minX:point.minX,
+maxX:point.maxX,
+dy:0,
+hp:2,
+maxHp:2,
+type:"heavySpawner"
+});
 }
 
 function shootStraight(){
@@ -531,6 +754,63 @@ return;
 }
 }
 
+function updateCheckpoint(){
+if(!checkpoint.active || checkpoint.reached || currentLevel !== checkpoint.level) return;
+
+const collide =
+player.x < checkpoint.x + checkpoint.w &&
+player.x + player.w > checkpoint.x &&
+player.y < checkpoint.y + checkpoint.h &&
+player.y + player.h > checkpoint.y;
+
+if(collide){
+checkpoint.reached = true;
+respawnPoint.x = checkpoint.spawnX;
+respawnPoint.y = checkpoint.spawnY;
+}
+}
+
+function updateBazookaScene(){
+if(currentLevel !== 7 || !levels[currentLevel].hasBazookaScene) return;
+
+chaseScene.timer++;
+
+if(
+groundGrenade.active &&
+!groundGrenade.taken &&
+player.x + player.w > groundGrenade.x &&
+player.x < groundGrenade.x + groundGrenade.w &&
+player.y + player.h > groundGrenade.y &&
+player.y < groundGrenade.y + groundGrenade.h + 20
+){
+groundGrenade.taken = true;
+player.hasGrenade = true;
+}
+
+bikeBoss.x += bikeBoss.dx;
+
+if(!groundGrenade.taken){
+if(keys["KeyD"]) player.x += player.speed * 0.9;
+if(keys["KeyA"]) player.x -= player.speed * 0.5;
+} else {
+player.x += 3.8;
+if(keys["KeyD"]) player.x += 2.2;
+if(keys["KeyA"]) player.x -= 1.2;
+}
+
+if(player.x < 0) player.x = 0;
+
+if(player.x + player.w > bikeBoss.x - 70){
+player.x = bikeBoss.x - 70 - player.w;
+}
+
+if(bikeBoss.x > worldWidth + 220){
+levelComplete = true;
+winTimer = 120;
+spawnConfettiBurst();
+}
+}
+
 function drawBullets(){
 bullets.forEach(b=>{
 ctx.fillStyle = "#f5c542";
@@ -689,12 +969,12 @@ function drawEnemies(){
 if(levelComplete || gameFinished) return;
 
 enemies.forEach(enemy=>{
-if(enemy.type === "heavy"){
-ctx.fillStyle = "#2f4858";
+if(enemy.type === "heavy" || enemy.type === "heavySpawner"){
+ctx.fillStyle = enemy.type === "heavySpawner" ? "#3a506b" : "#2f4858";
 ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
 ctx.fillStyle = "#111";
 ctx.fillRect(enemy.x + 8, enemy.y + 10, 7, 7);
-ctx.fillRect(enemy.x + 30, enemy.y + 10, 7, 7);
+ctx.fillRect(enemy.x + enemy.w - 15, enemy.y + 10, 7, 7);
 ctx.fillStyle = "#5bc0be";
 ctx.fillRect(enemy.x + 10, enemy.y + 26, enemy.w - 20, 8);
 
@@ -783,7 +1063,7 @@ return player.y + player.h >= worldHeight - lavaHeight;
 }
 
 function checkCoinWin(){
-if(levels[currentLevel].hasBoss) return;
+if(levels[currentLevel].hasBoss || levels[currentLevel].hasBazookaScene) return;
 if(!levelComplete && score === coins.length){
 levelComplete = true;
 winTimer = 180;
@@ -857,6 +1137,15 @@ dale.armAngle = 0;
 }
 }
 
+function updateSpawner(){
+if(currentLevel !== 6 || levelComplete || cutscene.active) return;
+spawnTimer++;
+if(spawnTimer >= spawnCooldown){
+spawnHeavyEnemy();
+spawnTimer = 0;
+}
+}
+
 function update(){
 platforms.forEach(p=>{
 if(p.type === "trampoline" && p.squash > 0){
@@ -879,6 +1168,12 @@ return;
 
 if(cutscene.active){
 updateCutscene();
+updateExplosions();
+return;
+}
+
+if(currentLevel === 7 && chaseScene.active){
+updateBazookaScene();
 updateExplosions();
 return;
 }
@@ -936,6 +1231,9 @@ score++;
 }
 });
 
+updateCheckpoint();
+updateBazookaScene();
+updateSpawner();
 updateEnemies();
 updateBoss();
 updateBullets();
@@ -1069,8 +1367,12 @@ ctx.fillRect(0, worldHeight - lavaHeight, worldWidth, lavaHeight);
 ctx.fillStyle = "#ffb347";
 for(let i = 0; i < worldWidth; i += 44){
 ctx.beginPath();
-ctx.arc(i + 20, worldHeight - lavaHeight + 12, 15, Math.PI, 0);
+ctx.arc(i + 20, worldHeight - lavaHeight + 14, 16, Math.PI, 0);
 ctx.fill();
+}
+ctx.fillStyle = "rgba(255,255,255,0.18)";
+for(let i = 0; i < worldWidth; i += 90){
+ctx.fillRect(i + 18, worldHeight - lavaHeight + 8, 22, 4);
 }
 }
 
@@ -1086,6 +1388,75 @@ ctx.lineWidth = 2;
 ctx.stroke();
 }
 });
+}
+
+function drawCheckpoint(){
+if(!checkpoint.active || currentLevel !== checkpoint.level) return;
+
+ctx.save();
+ctx.fillStyle = checkpoint.reached ? "#2ecc71" : "#f1c40f";
+ctx.fillRect(checkpoint.x + 10, checkpoint.y, 6, checkpoint.h);
+
+ctx.beginPath();
+ctx.moveTo(checkpoint.x + 16, checkpoint.y + 4);
+ctx.lineTo(checkpoint.x + 42, checkpoint.y + 12);
+ctx.lineTo(checkpoint.x + 16, checkpoint.y + 20);
+ctx.closePath();
+ctx.fill();
+
+ctx.fillStyle = "rgba(255,255,255,0.25)";
+ctx.fillRect(checkpoint.x + 6, checkpoint.y + checkpoint.h, 24, 6);
+ctx.restore();
+}
+
+function drawGroundGrenade(){
+if(!groundGrenade.active || groundGrenade.taken) return;
+
+ctx.save();
+ctx.fillStyle = "#3c6e47";
+ctx.beginPath();
+ctx.arc(groundGrenade.x + 11, groundGrenade.y + 11, 11, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = "#222";
+ctx.fillRect(groundGrenade.x + 8, groundGrenade.y - 4, 6, 6);
+ctx.restore();
+}
+
+function drawBazooka(){
+if(!bazooka.active || !bikeBoss.active || !bikeBoss.grabbedBazooka) return;
+
+ctx.save();
+ctx.fillStyle = "#2f2f2f";
+ctx.fillRect(bikeBoss.x + 56, bikeBoss.y + 10, 54, 14);
+ctx.fillStyle = "#4caf50";
+ctx.fillRect(bikeBoss.x + 62, bikeBoss.y + 12, 16, 10);
+ctx.fillStyle = "#111";
+ctx.fillRect(bikeBoss.x + 102, bikeBoss.y + 13, 12, 8);
+ctx.restore();
+}
+
+function drawBikeBoss(){
+if(!bikeBoss.active) return;
+
+ctx.save();
+
+ctx.fillStyle = "#222";
+ctx.beginPath();
+ctx.arc(bikeBoss.x + 22, bikeBoss.y + 64, 18, 0, Math.PI * 2);
+ctx.arc(bikeBoss.x + 92, bikeBoss.y + 64, 18, 0, Math.PI * 2);
+ctx.fill();
+
+ctx.strokeStyle = "#c0392b";
+ctx.lineWidth = 4;
+ctx.beginPath();
+ctx.moveTo(bikeBoss.x + 22, bikeBoss.y + 64);
+ctx.lineTo(bikeBoss.x + 48, bikeBoss.y + 36);
+ctx.lineTo(bikeBoss.x + 72, bikeBoss.y + 64);
+ctx.lineTo(bikeBoss.x + 92, bikeBoss.y + 64);
+ctx.stroke();
+
+drawCharacter(bikeBoss.x + 36, bikeBoss.y - 4, -1, "#c62828", 0, 0, false);
+ctx.restore();
 }
 
 function drawCharacter(x, y, facing, shirt, mouthOpen, armLift, isDale){
@@ -1163,7 +1534,7 @@ drawCharacter(player.x, player.y, player.facing, "#1565c0", 0, 0, false);
 }
 
 function drawGun(){
-if(levelComplete || gameFinished || cutscene.active) return;
+if(levelComplete || gameFinished || cutscene.active || chaseScene.active) return;
 
 const gunX = player.x + player.w / 2 + player.facing * 10;
 const gunY = player.y + 34;
@@ -1229,10 +1600,14 @@ if(player.hasGrenade) controls += ", G - граната";
 ctx.fillText(controls,26,112);
 
 if(currentLevel === 4 && !gameFinished){
-ctx.fillText("Босс очень толстый: 200 HP",26,146);
+ctx.fillText("Босс очень толстый: 200 HP",26,180);
 }
 if(currentLevel === 5 && !gameFinished){
-ctx.fillText("Новые монстры: нужно 2 пули или 2 гранаты",26,146);
+}
+if(currentLevel === 6 && !gameFinished){
+ctx.fillText("7 уровень: лава, батуты и спавн тяжёлых монстров",26,180);
+}
+if(currentLevel === 7 && !gameFinished){
 }
 
 drawLives();
@@ -1251,6 +1626,10 @@ drawRoomBackground();
 if(levels[currentLevel].lava) drawLava();
 platforms.forEach(drawPlatform);
 drawCoins();
+drawCheckpoint();
+drawGroundGrenade();
+drawBazooka();
+drawBikeBoss();
 drawDale();
 drawEnemies();
 drawBoss();
